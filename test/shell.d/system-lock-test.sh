@@ -32,6 +32,10 @@ case $* in
   ;;
 "lock status")
   [[ -z $STALL_STATUS ]] || sleep 8
+  if [[ ${LOCK_REPLY-ok} == "" ]]; then
+    echo '{"secure":false,"secured":true}'
+    exit
+  fi
   echo "${LOCK_STATUS-{\"locked\":true,\"secure\":true\}}" ;;
 esac
 SH
@@ -120,6 +124,9 @@ for reply in STALL_STATUS=1 LOCK_REPLY=missing-pam LOCK_REPLY= LOCK_STATUS= 'LOC
     fail "system lock fails when the session is not secure ($reply)"
   fi
   rg -q '^omarchy-notification-send -u critical' "$call_log" || fail "a failed lock is reported ($reply)" "$(<"$call_log")"
+  if [[ $reply == "LOCK_REPLY=" ]] && (( $(rg -c '^omarchy-shell lock lock$' "$call_log") != 1 )); then
+    fail "a lost reply never locks the session twice"
+  fi
   if rg -q '^pkill ' "$call_log"; then
     fail "a failed lock keeps the screensaver up ($reply)"
   fi

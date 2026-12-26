@@ -13,7 +13,7 @@ else
   # /proc/uptime counts centiseconds independently of wall-clock changes.
   read -r up _ </proc/uptime
   deadline=$((10#${up/./} + 500))
-  lock_reply=$(timeout -k 0.1s 2s omarchy-shell lock lock 2>/dev/null)
+  lock_reply=$(timeout -k 0.1s 2s omarchy-shell lock lock 2>&1)
 fi
 
 # Set keyboard layout to default (first layout)
@@ -52,14 +52,19 @@ wait_for_lock() {
     (( remaining > 0 )) || return 1
     printf -v limit '%d.%02d' "$((remaining / 100))" "$((remaining % 100))"
 
-    if [[ $lock_reply == "ok" ]]; then
-      # secured outlasts a fast unlock. A cloned lock may only know secure.
-      status=$(timeout -k 0.1s "$limit" omarchy-shell lock status 2>/dev/null)
-      [[ $(jq '.secured == true or .secure == true' <<<"$status" 2>/dev/null) == "true" ]] && return
-    else
+    case $lock_reply in
+    missing-pam | failed | "Target not found." | "omarchy-shell is not ready")
       # Even missing-pam can be temporary while the shell loads its plugins.
-      lock_reply=$(timeout -k 0.1s "$limit" omarchy-shell lock lock 2>/dev/null)
-    fi
+      lock_reply=$(timeout -k 0.1s "$limit" omarchy-shell lock lock 2>&1)
+      ;;
+    *)
+      # A lost reply can mean the user already unlocked. Don't lock again or
+      # trust a previous request's secured flag without an acknowledgement.
+      status=$(timeout -k 0.1s "$limit" omarchy-shell lock status 2>/dev/null)
+      [[ $(jq --arg reply "$lock_reply" \
+        '.secure == true or ($reply == "ok" and .secured == true)' <<<"$status" 2>/dev/null) == "true" ]] && return
+      ;;
+    esac
     sleep 0.1
   done
 
