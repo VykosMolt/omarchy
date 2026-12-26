@@ -22,14 +22,24 @@ cat >"$mock_bin/omarchy-shell" <<'SH'
 #!/bin/bash
 printf 'omarchy-shell %s\n' "$*" >>"$CALL_LOG"
 case $* in
-"lock lock") echo "${LOCK_REPLY-ok}" ;;
-"lock status") echo "${LOCK_STATUS-{\"locked\":true,\"secure\":true\}}" ;;
+"lock lock")
+  if [[ -n $PAM_LOADING && ! -e $PAM_LOADING ]]; then
+    touch "$PAM_LOADING"
+    echo missing-pam
+  else
+    echo "${LOCK_REPLY-ok}"
+  fi
+  ;;
+"lock status")
+  [[ -z $STALL_STATUS ]] || sleep 8
+  echo "${LOCK_STATUS-{\"locked\":true,\"secure\":true\}}" ;;
 esac
 SH
 
 # A screensaver that does not exit within its second.
 cat >"$mock_bin/timeout" <<'SH'
 #!/bin/bash
+[[ $2 == "pidwait" ]] || exec /usr/bin/timeout "$@"
 printf '%s %s\n' "$(basename "$0")" "$*" >>"$CALL_LOG"
 exit 124
 SH
@@ -104,7 +114,7 @@ run_lock() {
   env "$@" XDG_RUNTIME_DIR="$fifo_runtime" PATH="$mock_bin:$PATH" CALL_LOG="$call_log" "$ROOT/bin/omarchy-system-lock"
 }
 
-for reply in LOCK_REPLY=missing-pam LOCK_REPLY= LOCK_STATUS= 'LOCK_STATUS={"locked":true,"secure":false}' \
+for reply in STALL_STATUS=1 LOCK_REPLY=missing-pam LOCK_REPLY= LOCK_STATUS= 'LOCK_STATUS={"locked":true,"secure":false}' \
   'LOCK_STATUS={"locked":false,"secure":false,"secured":false}'; do
   if run_lock "$reply"; then
     fail "system lock fails when the session is not secure ($reply)"
@@ -118,3 +128,6 @@ pass "system lock reports a session that did not lock and keeps the screensaver 
 
 run_lock 'LOCK_STATUS={"locked":false,"secure":false,"secured":true}' || fail "unlocking right away is not a failed lock"
 pass "unlocking right away is not a failed lock"
+
+run_lock PAM_LOADING="$tmpdir/pam-ready" || fail "system lock retries while the shell loads PAM"
+pass "system lock retries while the shell loads PAM"

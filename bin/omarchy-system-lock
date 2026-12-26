@@ -10,11 +10,14 @@
 if [[ ${OMARCHY_TINY:-} == "1" ]]; then
   omarchy-system logout
 else
-  lock_reply=$(omarchy-shell lock lock 2>/dev/null)
+  # /proc/uptime counts centiseconds independently of wall-clock changes.
+  read -r up _ </proc/uptime
+  deadline=$((10#${up/./} + 500))
+  lock_reply=$(timeout -k 0.1s 2s omarchy-shell lock lock 2>/dev/null)
 fi
 
 # Set keyboard layout to default (first layout)
-hyprctl switchxkblayout all 0 > /dev/null 2>&1
+timeout -k 0.1s 0.4s hyprctl switchxkblayout all 0 > /dev/null 2>&1
 
 # Ensure 1password is locked. Use timeout because `1password --lock` can
 # otherwise leave a full Electron helper tree running after each lock.
@@ -42,17 +45,21 @@ fi
 
 # The shell can miss the request, or accept it and never secure the session.
 wait_for_lock() {
-  local deadline=$((SECONDS + 5))
+  local up remaining limit status
 
-  while (( SECONDS < deadline )); do
-    case $lock_reply in
-    ok)
+  while read -r up _ </proc/uptime; do
+    remaining=$((deadline - 10#${up/./}))
+    (( remaining > 0 )) || return 1
+    printf -v limit '%d.%02d' "$((remaining / 100))" "$((remaining % 100))"
+
+    if [[ $lock_reply == "ok" ]]; then
       # secured outlasts a fast unlock. A cloned lock may only know secure.
-      [[ $(omarchy-shell lock status 2>/dev/null | jq '.secured or .secure' 2>/dev/null) == "true" ]] && return
-      ;;
-    missing-pam) return 1 ;;
-    *) lock_reply=$(omarchy-shell lock lock 2>/dev/null) ;;
-    esac
+      status=$(timeout -k 0.1s "$limit" omarchy-shell lock status 2>/dev/null)
+      [[ $(jq '.secured == true or .secure == true' <<<"$status" 2>/dev/null) == "true" ]] && return
+    else
+      # Even missing-pam can be temporary while the shell loads its plugins.
+      lock_reply=$(timeout -k 0.1s "$limit" omarchy-shell lock lock 2>/dev/null)
+    fi
     sleep 0.1
   done
 
@@ -60,7 +67,15 @@ wait_for_lock() {
 }
 
 if [[ ${OMARCHY_TINY:-} != "1" ]] && ! wait_for_lock; then
-  omarchy-notification-send -u critical -g 󰌾 "$(omarchy-i18n lock.failed)" "$(omarchy-i18n lock.leftUnlocked)" >/dev/null 2>&1
+  title=$(omarchy-i18n lock.failed)
+  if [[ $lock_reply == "missing-pam" ]]; then
+    message=$(omarchy-i18n lock.missingPam)
+  else
+    message=$(omarchy-i18n lock.leftUnlocked)
+  fi
+  # The shell that stopped answering may also be the notification server.
+  timeout -k 0.1s 2s omarchy-notification-send -u critical -g 󰌾 "$title" "$message" >/dev/null 2>&1 ||
+    timeout -k 0.1s 0.4s hyprctl notify 3 5000 "rgb(ff5555)" "$title: $message" >/dev/null 2>&1
   exit 1
 fi
 
