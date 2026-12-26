@@ -101,10 +101,11 @@ mkdir -p "$browser_bin"
 cat >"$browser_bin/ps" <<'FAKE'
 #!/bin/bash
 printf '%s\n' \
-  'chromium /usr/lib/chromium/chromium --type=renderer' \
-  'chrome /opt/google/chrome/chrome' \
-  'brave /opt/brave-origin-bin/brave --profile' \
-  'bash bash -c pgrep -f brave'
+  '101 chromium /usr/lib/chromium/chromium' \
+  '102 chrome /opt/google/chrome/chrome' \
+  '103 brave /opt/brave-bin/brave' \
+  '104 brave /opt/brave-origin-bin/brave --profile' \
+  '105 bash bash -c pgrep -f brave'
 FAKE
 for command in chromium google-chrome microsoft-edge-stable brave brave-origin; do
   printf '#!/bin/bash\nprintf "%%s\\n" "%s" >>"$REFRESH_LOG"\n' "$command" >"$browser_bin/$command"
@@ -117,12 +118,16 @@ cat >"$browser_bin/omarchy-cmd-present" <<'FAKE'
 FAKE
 chmod +x "$browser_bin"/*
 
-# Every browser has its default profile open, held by this test.
 export XDG_CONFIG_HOME="$TMPDIR/config"
-for profile in chromium google-chrome microsoft-edge BraveSoftware/Brave-Browser BraveSoftware/Brave-Origin; do
-  mkdir -p "$XDG_CONFIG_HOME/$profile"
-  ln -s "host-$$" "$XDG_CONFIG_HOME/$profile/SingletonLock"
-done
+profile_lock() {
+  mkdir -p "$XDG_CONFIG_HOME/$1"
+  ln -sfn "$HOSTNAME-$2" "$XDG_CONFIG_HOME/$1/SingletonLock"
+}
+profile_lock chromium 101
+profile_lock google-chrome 102
+profile_lock BraveSoftware/Brave-Browser 103
+profile_lock BraveSoftware/Brave-Origin 104
+profile_lock microsoft-edge 106
 
 printf '{"BrowserThemeColor": "#ff0000"}\n' >"$policy_tmp/color.json"
 refresh_log="$TMPDIR/refreshes"
@@ -131,36 +136,34 @@ HOME="$TMPDIR" PATH="$browser_bin:$TMP_BIN:$ROOT/bin:$PATH" OMARCHY_PATH="$ROOT"
   bash "$ROOT/bin/omarchy-theme-set-browser" >/dev/null
 
 refreshed=$(sort "$refresh_log" | tr '\n' ' ')
-# Chrome running as plain google-chrome is refreshed through that name; Edge is
-# installed but not running; brave-origin matches on its binary path, and the
-# running "brave" process refreshes plain brave too.
+# Chrome uses its fallback name. Edge is installed but its lock owner is gone.
 [[ $refreshed == "brave brave-origin chromium google-chrome " ]] ||
   fail "setter refreshes exactly the running browsers (got: $refreshed)"
 pass "setter refreshes exactly the running browsers"
 
 # A browser that ignores TERM and never returns doesn't hold up the theme, and
 # the browsers after it still get their refresh.
-printf '#!/bin/bash\ntrap "" TERM\nwhile true; do sleep 0.1; done\n' >"$browser_bin/chromium"
+printf '#!/bin/bash\ntrap "" TERM\necho chromium >>"$REFRESH_LOG"\nexec sleep 60\n' >"$browser_bin/chromium"
 printf '{"BrowserThemeColor": "#ff0000"}\n' >"$policy_tmp/color.json"
 rm -f "$refresh_log"
 HOME="$TMPDIR" PATH="$browser_bin:$TMP_BIN:$ROOT/bin:$PATH" OMARCHY_PATH="$ROOT" \
   OMARCHY_BROWSER_POLICY_DIRS="$policy_tmp" CALL_LOG="$CALL_LOG" REFRESH_LOG="$refresh_log" BROWSER_BIN="$browser_bin" \
   timeout -k 1s 20s bash "$ROOT/bin/omarchy-theme-set-browser" >/dev/null ||
   fail "setter gives up on a browser that never returns"
-[[ $(sort "$refresh_log" | tr '\n' ' ') == "brave brave-origin google-chrome " ]] ||
+[[ $(sort "$refresh_log" | tr '\n' ' ') == "brave brave-origin chromium google-chrome " ]] ||
   fail "setter refreshes the other browsers when one never returns" "$(<"$refresh_log")"
 pass "setter gives up on a browser that never returns"
 
-# Chromium is closed. Brave crashed and left its lock behind, and what still
-# runs under that name is a web app with a data directory of its own.
-rm "$XDG_CONFIG_HOME/chromium/SingletonLock"
-ln -sfn "host-$(($(</proc/sys/kernel/pid_max) + 1))" "$XDG_CONFIG_HOME/BraveSoftware/Brave-Browser/SingletonLock"
+# Chromium quits during the write. Brave's PID was reused by bash and Chrome's is gone.
+printf '#!/bin/bash\nsleep 1\nrm "$XDG_CONFIG_HOME/chromium/SingletonLock"\n' >"$TMP_BIN/omarchy-theme-set-browser-policy"
+profile_lock BraveSoftware/Brave-Browser 105
+profile_lock google-chrome 107
 printf '#!/bin/bash\necho chromium >>"$REFRESH_LOG"\n' >"$browser_bin/chromium"
 printf '{"BrowserThemeColor": "#ff0000"}\n' >"$policy_tmp/color.json"
 rm -f "$refresh_log"
 HOME="$TMPDIR" PATH="$browser_bin:$TMP_BIN:$ROOT/bin:$PATH" OMARCHY_PATH="$ROOT" \
   OMARCHY_BROWSER_POLICY_DIRS="$policy_tmp" CALL_LOG="$CALL_LOG" REFRESH_LOG="$refresh_log" BROWSER_BIN="$browser_bin" \
   bash "$ROOT/bin/omarchy-theme-set-browser" >/dev/null
-[[ $(sort "$refresh_log" | tr '\n' ' ') == "brave-origin google-chrome " ]] ||
+[[ $(sort "$refresh_log" | tr '\n' ' ') == "brave-origin " ]] ||
   fail "setter leaves a closed default profile closed" "$(<"$refresh_log")"
 pass "setter leaves a closed default profile closed"
