@@ -117,6 +117,13 @@ cat >"$browser_bin/omarchy-cmd-present" <<'FAKE'
 FAKE
 chmod +x "$browser_bin"/*
 
+# Every browser has its default profile open, held by this test.
+export XDG_CONFIG_HOME="$TMPDIR/config"
+for profile in chromium google-chrome microsoft-edge BraveSoftware/Brave-Browser BraveSoftware/Brave-Origin; do
+  mkdir -p "$XDG_CONFIG_HOME/$profile"
+  ln -s "host-$$" "$XDG_CONFIG_HOME/$profile/SingletonLock"
+done
+
 printf '{"BrowserThemeColor": "#ff0000"}\n' >"$policy_tmp/color.json"
 refresh_log="$TMPDIR/refreshes"
 HOME="$TMPDIR" PATH="$browser_bin:$TMP_BIN:$ROOT/bin:$PATH" OMARCHY_PATH="$ROOT" \
@@ -143,3 +150,17 @@ HOME="$TMPDIR" PATH="$browser_bin:$TMP_BIN:$ROOT/bin:$PATH" OMARCHY_PATH="$ROOT"
 [[ $(sort "$refresh_log" | tr '\n' ' ') == "brave brave-origin google-chrome " ]] ||
   fail "setter refreshes the other browsers when one never returns" "$(<"$refresh_log")"
 pass "setter gives up on a browser that never returns"
+
+# Chromium is closed. Brave crashed and left its lock behind, and what still
+# runs under that name is a web app with a data directory of its own.
+rm "$XDG_CONFIG_HOME/chromium/SingletonLock"
+ln -sfn "host-$(($(</proc/sys/kernel/pid_max) + 1))" "$XDG_CONFIG_HOME/BraveSoftware/Brave-Browser/SingletonLock"
+printf '#!/bin/bash\necho chromium >>"$REFRESH_LOG"\n' >"$browser_bin/chromium"
+printf '{"BrowserThemeColor": "#ff0000"}\n' >"$policy_tmp/color.json"
+rm -f "$refresh_log"
+HOME="$TMPDIR" PATH="$browser_bin:$TMP_BIN:$ROOT/bin:$PATH" OMARCHY_PATH="$ROOT" \
+  OMARCHY_BROWSER_POLICY_DIRS="$policy_tmp" CALL_LOG="$CALL_LOG" REFRESH_LOG="$refresh_log" BROWSER_BIN="$browser_bin" \
+  bash "$ROOT/bin/omarchy-theme-set-browser" >/dev/null
+[[ $(sort "$refresh_log" | tr '\n' ' ') == "brave-origin google-chrome " ]] ||
+  fail "setter leaves a closed default profile closed" "$(<"$refresh_log")"
+pass "setter leaves a closed default profile closed"
