@@ -53,7 +53,7 @@ wait_for_lock() {
     printf -v limit '%d.%02d' "$((remaining / 100))" "$((remaining % 100))"
 
     case $lock_reply in
-    missing-pam | failed | "Target not found." | "omarchy-shell is not ready")
+    missing-pam | failed | "Target not found." | "omarchy-shell is not ready" | "omarchy-shell is not running")
       # Even missing-pam can be temporary while the shell loads its plugins.
       lock_reply=$(timeout -k 0.1s "$limit" omarchy-shell lock lock 2>&1)
       ;;

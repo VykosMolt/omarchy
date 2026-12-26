@@ -23,12 +23,15 @@ cat >"$mock_bin/omarchy-shell" <<'SH'
 printf 'omarchy-shell %s\n' "$*" >>"$CALL_LOG"
 case $* in
 "lock lock")
-  if [[ -n $PAM_LOADING && ! -e $PAM_LOADING ]]; then
-    touch "$PAM_LOADING"
-    echo missing-pam
-  else
-    echo "${LOCK_REPLY-ok}"
+  if [[ -n $FIRST_REFUSAL ]] && (( $(rg -c '^omarchy-shell lock lock$' "$CALL_LOG") == 1 )); then
+    if [[ $FIRST_REFUSAL == "missing-pam" ]]; then
+      echo missing-pam
+      exit 0
+    fi
+    echo "$FIRST_REFUSAL" >&2
+    exit 1
   fi
+  echo "${LOCK_REPLY-ok}"
   ;;
 "lock status")
   [[ -z $STALL_STATUS ]] || sleep 8
@@ -136,5 +139,9 @@ pass "system lock reports a session that did not lock and keeps the screensaver 
 run_lock 'LOCK_STATUS={"locked":false,"secure":false,"secured":true}' || fail "unlocking right away is not a failed lock"
 pass "unlocking right away is not a failed lock"
 
-run_lock PAM_LOADING="$tmpdir/pam-ready" || fail "system lock retries while the shell loads PAM"
-pass "system lock retries while the shell loads PAM"
+for refusal in missing-pam "omarchy-shell is not running"; do
+  run_lock FIRST_REFUSAL="$refusal" || fail "system lock retries during shell startup ($refusal)"
+  (( $(rg -c '^omarchy-shell lock lock$' "$call_log") == 2 )) ||
+    fail "system lock reissues the request after a startup refusal ($refusal)"
+done
+pass "system lock retries during shell startup"
