@@ -47,8 +47,8 @@ wait_for_lock() {
   while (( SECONDS < deadline )); do
     case $lock_reply in
     ok)
-      # Not locked at this point means it was unlocked again already.
-      [[ $(omarchy-shell lock status 2>/dev/null | jq '.secure or .locked == false' 2>/dev/null) == "true" ]] && return
+      # secured outlasts a fast unlock. A cloned lock may only know secure.
+      [[ $(omarchy-shell lock status 2>/dev/null | jq '.secured or .secure' 2>/dev/null) == "true" ]] && return
       ;;
     missing-pam) return 1 ;;
     *) lock_reply=$(omarchy-shell lock lock 2>/dev/null) ;;

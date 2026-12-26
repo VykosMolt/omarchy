@@ -78,6 +78,8 @@ Item {
   property string backgroundSignature: ""
   property string lastEvent: "init"
   property string lastEventAt: ""
+  // Did the newest lock request get as far as secure? Still true after the unlock.
+  property bool secured: false
   readonly property bool videoBackground: Util.isVideoPath(backgroundPath)
   property bool strandedLock: false
   property bool strandedLockResolved: false
@@ -253,6 +255,7 @@ Item {
     }
 
     resetAuthenticationState()
+    secured = false
     lockRequested = true
     armBlankTimer()
     logEvent("lock-requested")
@@ -591,6 +594,7 @@ Item {
     onSecureStateChanged: {
       root.logEvent("secure=" + secure)
       if (secure) {
+        root.secured = true
         root.pendingSessionLock = false
         sessionLockStabilizeTimer.stop()
         pendingSessionLockTimer.stop()
@@ -1188,6 +1192,7 @@ Item {
         pending: root.pendingSessionLock,
         sessionLocked: sessionLock.locked,
         secure: sessionLock.secure,
+        secured: root.secured,
         realScreens: root.realScreenCount(),
         passwordPam: root.passwordPamConfigured,
         fingerprint: root.fingerprintConfigured,

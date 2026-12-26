@@ -104,7 +104,8 @@ run_lock() {
   env "$@" XDG_RUNTIME_DIR="$fifo_runtime" PATH="$mock_bin:$PATH" CALL_LOG="$call_log" "$ROOT/bin/omarchy-system-lock"
 }
 
-for reply in LOCK_REPLY=missing-pam LOCK_REPLY= LOCK_STATUS= 'LOCK_STATUS={"locked":true,"secure":false}'; do
+for reply in LOCK_REPLY=missing-pam LOCK_REPLY= LOCK_STATUS= 'LOCK_STATUS={"locked":true,"secure":false}' \
+  'LOCK_STATUS={"locked":false,"secure":false,"secured":false}'; do
   if run_lock "$reply"; then
     fail "system lock fails when the session is not secure ($reply)"
   fi
@@ -115,5 +116,5 @@ for reply in LOCK_REPLY=missing-pam LOCK_REPLY= LOCK_STATUS= 'LOCK_STATUS={"lock
 done
 pass "system lock reports a session that did not lock and keeps the screensaver up"
 
-run_lock 'LOCK_STATUS={"locked":false,"secure":false}' || fail "unlocking right away is not a failed lock"
+run_lock 'LOCK_STATUS={"locked":false,"secure":false,"secured":true}' || fail "unlocking right away is not a failed lock"
 pass "unlocking right away is not a failed lock"
