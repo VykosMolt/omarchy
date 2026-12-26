@@ -161,6 +161,16 @@ write_resolved_dns() {
   { printf '[Resolve]\nDNS=\n'; cat; } >"$RESOLVED_DNS_CONF"
 }
 
+# Older versions left their fallback in resolved.conf itself. An empty one in the
+# drop-in would take resolved's built-in list down with it, so pull ours out.
+clear_old_fallback_dns() {
+  [[ -f /etc/systemd/resolved.conf ]] || return 0
+  sed -i --follow-symlinks -E \
+    -e '/^FallbackDNS=9\.9\.9\.9(#dns\.quad9\.net)? 149\.112\.112\.112(#dns\.quad9\.net 2620:fe::fe#dns\.quad9\.net 2620:fe::9#dns\.quad9\.net)?$/d' \
+    -e '/^FallbackDNS=119\.29\.29\.29#dot\.pub 1\.12\.12\.12#dot\.pub$/d' \
+    /etc/systemd/resolved.conf
+}
+
 write_networkmanager_dns() {
   local servers="$1"
 
@@ -318,6 +328,7 @@ EOF
 DHCP)
   clear_networkmanager_dns
   clear_connection_dns
+  clear_old_fallback_dns
   write_resolved_dns <<'EOF'
 DNSOverTLS=no
 EOF

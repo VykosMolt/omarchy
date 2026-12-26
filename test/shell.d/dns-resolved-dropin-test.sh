@@ -30,6 +30,7 @@ dns() {
 # What an older Omarchy left behind, plus settings of the administrator's.
 main=$'[Resolve]\nDNS=1.1.1.1#cloudflare-dns.com\nDNSSEC=yes\nDNSOverTLS=yes\n'
 printf '%s' "$main" >"$tmp/systemd/resolved.conf"
+echo 'FallbackDNS=119.29.29.29#dot.pub 1.12.12.12#dot.pub' >>"$tmp/systemd/resolved.conf"
 dropin="$tmp/systemd/resolved.conf.d/20-omarchy-dns.conf"
 
 [[ $(dns) == "Cloudflare" ]] || fail "servers in resolved.conf are still reported"
@@ -45,5 +46,6 @@ for provider in Google AliDNS DHCP Cloudflare Custom; do
 done
 pass "every provider writes and reports its own drop-in"
 
-[[ $(<"$tmp/systemd/resolved.conf")$'\n' == "$main" ]] || fail "resolved.conf stays as the administrator left it"
-pass "resolved.conf stays as the administrator left it"
+[[ $(<"$tmp/systemd/resolved.conf")$'\n' == "$main" ]] ||
+  fail "resolved.conf only loses the fallback an older Omarchy left" "$(<"$tmp/systemd/resolved.conf")"
+pass "resolved.conf only loses the fallback an older Omarchy left"
